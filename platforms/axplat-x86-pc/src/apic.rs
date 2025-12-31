@@ -15,6 +15,7 @@ pub(super) mod vectors {
     pub const APIC_TIMER_VECTOR: u8 = 0xf0;
     pub const APIC_SPURIOUS_VECTOR: u8 = 0xf1;
     pub const APIC_ERROR_VECTOR: u8 = 0xf2;
+    pub const APIC_COM_VECTOR: u8 = 0xf3;
 }
 
 const IO_APIC_BASE: PhysAddr = pa!(0xFEC0_0000);
@@ -26,6 +27,7 @@ static IO_APIC: LazyInit<SpinNoIrq<IoApic>> = LazyInit::new();
 /// Enables or disables the given IRQ.
 #[cfg(feature = "irq")]
 pub fn set_enable(vector: usize, enabled: bool) {
+    log::warn!("set irq: {} {}", vector, enabled);
     // should not affect LAPIC interrupts
     if vector < APIC_TIMER_VECTOR as _ {
         unsafe {
@@ -95,6 +97,15 @@ pub fn init_primary() {
     info!("Initialize IO APIC...");
     let io_apic = unsafe { IoApic::new(phys_to_virt(IO_APIC_BASE).as_usize() as u64) };
     IO_APIC.init_once(SpinNoIrq::new(io_apic));
+    use x2apic::ioapic::{IrqFlags, IrqMode, RedirectionTableEntry};
+    let mut entry = RedirectionTableEntry::default();
+    // entry.set_mode(IrqMode::Fixed);
+    // entry.set_flags(IrqFlags::LEVEL_TRIGGERED | IrqFlags::LOW_ACTIVE | IrqFlags::MASKED);
+    entry.set_vector(0x24);
+    // entry.set_dest(dest); // CPU(s)
+    unsafe {
+        IO_APIC.lock().set_table_entry(4, entry);
+    }
 }
 
 #[cfg(feature = "smp")]
@@ -125,6 +136,7 @@ mod irq_impl {
         /// It also enables the IRQ if the registration succeeds. It returns `false` if
         /// the registration failed.
         fn register(vector: usize, handler: IrqHandler) -> bool {
+            warn!("register handle for irq: {}", vector);
             if IRQ_HANDLER_TABLE.register_handler(vector, handler) {
                 Self::set_enable(vector, true);
                 return true;
